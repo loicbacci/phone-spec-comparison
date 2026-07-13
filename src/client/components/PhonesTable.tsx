@@ -8,11 +8,12 @@ import {
   type VisibilityState,
 } from "@tanstack/react-table";
 import { useMemo, useState } from "preact/hooks";
-import { Link } from "../components/Link";
+import { Link } from "./Link";
 import type { Phone } from "../lib/api";
 import { COLUMN_LABELS } from "../lib/api";
 import { PhoneImage } from "./PhoneImage";
 import { IpRatingInfo } from "./IpRatingInfo";
+import { EuEnduranceLabel } from "./EuEnduranceLabel";
 import { formatDateDdMmYyyy } from "@shared/schema/dates";
 import { formatEuEndurance } from "@shared/schema/endurance";
 
@@ -42,6 +43,7 @@ type Props = {
   selected: Set<string>;
   onToggleSelect: (id: string) => void;
   benchmarkColumns?: { id: string; label: string }[];
+  customFieldColumns?: { id: string; label: string; type: string }[];
 };
 
 export function PhonesTable({
@@ -50,6 +52,7 @@ export function PhonesTable({
   selected,
   onToggleSelect,
   benchmarkColumns = [],
+  customFieldColumns = [],
 }: Props) {
   const [sorting, setSorting] = useState<SortingState>([{ id: "brand", desc: false }]);
 
@@ -58,12 +61,14 @@ export function PhonesTable({
     const allIds = [
       ...visibleColumnIds.filter((c) => c !== "actions"),
       ...benchmarkColumns.map((b) => `bench_${b.id}`),
+      ...customFieldColumns.map((f) => `custom_${f.id}`),
     ];
     for (const id of allIds) {
-      vis[id] = visibleColumnIds.includes(id) || id.startsWith("bench_");
+      vis[id] =
+        visibleColumnIds.includes(id) || id.startsWith("bench_") || id.startsWith("custom_");
     }
     return vis;
-  }, [visibleColumnIds, benchmarkColumns]);
+  }, [visibleColumnIds, benchmarkColumns, customFieldColumns]);
 
   const columns = useMemo<ColumnDef<Phone>[]>(() => {
     const defs: ColumnDef<Phone>[] = visibleColumnIds
@@ -71,7 +76,7 @@ export function PhonesTable({
       .map((id) => ({
         id,
         accessorKey: id,
-        header: COLUMN_LABELS[id] ?? id,
+        header: COLUMN_LABELS[id] ?? customFieldColumns.find((f) => `custom_${f.id}` === id)?.label ?? id,
         cell: ({ row }) => {
           if (id === "brand") {
             const phone = row.original;
@@ -88,6 +93,18 @@ export function PhonesTable({
           if (id === "ipRating") {
             const code = row.original.ipRating;
             return code ? <IpRatingInfo code={code} /> : <span>—</span>;
+          }
+          if (id === "euBatteryEndurance") {
+            const phone = row.original;
+            return (
+              <EuEnduranceLabel minutes={phone.euBatteryEnduranceMinutes} raw={phone.euBatteryEndurance} />
+            );
+          }
+          if (id.startsWith("custom_")) {
+            const fieldId = id.replace("custom_", "");
+            const val = row.original.customValues?.[fieldId];
+            if (val === undefined) return <span>—</span>;
+            return <span class="font-mono-nums">{String(val)}</span>;
           }
           return <span class="font-mono-nums">{cellValue(row.original, id)}</span>;
         },
@@ -124,6 +141,18 @@ export function PhonesTable({
       });
     }
 
+    for (const field of customFieldColumns) {
+      defs.push({
+        id: `custom_${field.id}`,
+        header: field.label,
+        cell: ({ row }) => {
+          const val = row.original.customValues?.[field.id];
+          if (val === undefined) return <span>—</span>;
+          return <span class="font-mono-nums">{String(val)}</span>;
+        },
+      });
+    }
+
     if (visibleColumnIds.includes("actions")) {
       defs.push({
         id: "actions",
@@ -138,7 +167,7 @@ export function PhonesTable({
     }
 
     return defs;
-  }, [visibleColumnIds, benchmarkColumns]);
+  }, [visibleColumnIds, benchmarkColumns, customFieldColumns]);
 
   const table = useReactTable({
     data: phones,

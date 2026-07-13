@@ -1,6 +1,6 @@
 import { useState } from "preact/hooks";
 import { useLocation } from "preact-iso";
-import { register } from "../lib/api";
+import { register, login } from "../lib/api";
 
 export function RegisterPage() {
   const { route } = useLocation();
@@ -17,6 +17,7 @@ export function RegisterPage() {
     setError("");
     try {
       await register(form);
+      await login(form.email, form.password);
       route("/");
     } catch (err) {
       setError(String(err));
@@ -34,6 +35,7 @@ export function RegisterPage() {
               <span class="label-text">{key === "registrationCode" ? "Invite code" : key}</span>
               <input
                 class="input input-bordered"
+                aria-label={key === "registrationCode" ? "Invite code" : key}
                 type={key === "password" ? "password" : key === "email" ? "email" : "text"}
                 value={form[key]}
                 onInput={(e) => setForm({ ...form, [key]: (e.target as HTMLInputElement).value })}

@@ -5,21 +5,21 @@ import type { ComponentChildren } from "preact";
 import { getSession, logout } from "../lib/api";
 
 export function Layout({ children }: { children: ComponentChildren }) {
-  const { route } = useLocation();
+  const { route, path } = useLocation();
   const [user, setUser] = useState<{ email: string } | null>(null);
   const publicPaths = ["/login", "/register"];
-  const isPublic = publicPaths.includes(route);
+  const isPublic = publicPaths.includes(path);
 
   useEffect(() => {
     getSession().then((s) => setUser(s?.user ?? null));
-  }, [route]);
+  }, [path]);
 
   useEffect(() => {
     if (!user && !isPublic) route("/login");
-  }, [user, isPublic]);
+  }, [user, isPublic, path]);
 
-  if (!user && !isPublic) return <div class="p-8">Loading…</div>;
   if (isPublic) return <>{children}</>;
+  if (!user) return <div class="p-8">Loading…</div>;
 
   return (
     <div class="min-h-screen flex flex-col">

@@ -81,6 +81,14 @@ export type Phone = {
   variantSortOrder: number;
   benchmarkScores?: Record<string, number>;
   aggregateScore?: number | null;
+  customValues?: Record<string, number | boolean>;
+};
+
+export type CustomFieldDef = {
+  id: string;
+  key: string;
+  label: string;
+  type: "number" | "boolean";
 };
 
 export type UserPreferences = {

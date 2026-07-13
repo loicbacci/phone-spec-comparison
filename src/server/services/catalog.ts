@@ -236,7 +236,7 @@ export async function createPhone(db: AppDb, input: unknown) {
 
 export async function listPhones(
   db: AppDb,
-  opts?: { search?: string; benchmarkFloors?: BenchmarkFloor[]; groupVariants?: boolean },
+  opts?: { search?: string; benchmarkFloors?: BenchmarkFloor[]; groupVariants?: boolean; userId?: string },
 ) {
   const rows = await db.select().from(phones).orderBy(asc(phones.brand), asc(phones.model));
   const allProcessors = await db.select().from(processors);
@@ -276,12 +276,23 @@ export async function listPhones(
     );
   }
 
-  const prefs = await db.select().from(userPreferences).limit(1);
-  const suiteIds: string[] = prefs[0]?.aggregateBenchmarkTypeIds
-    ? JSON.parse(prefs[0].aggregateBenchmarkTypeIds)
-    : [];
+  const prefs = opts?.userId
+    ? await getPreferences(db, opts.userId)
+    : { aggregateBenchmarkTypeIds: [] as string[] };
+  const suiteIds = prefs.aggregateBenchmarkTypeIds;
   const stats = await db.select().from(benchmarkTypeStats);
   const maxByType = Object.fromEntries(stats.map((s) => [s.benchmarkTypeId, s.maxScore]));
+
+  const fieldDefs = await db.select().from(customFieldDefs).orderBy(asc(customFieldDefs.sortOrder));
+  const allCustomValues = await db.select().from(phoneCustomValues);
+  const customByPhone: Record<string, Record<string, number | boolean>> = {};
+  for (const cv of allCustomValues) {
+    customByPhone[cv.phoneId] ??= {};
+    const field = fieldDefs.find((f) => f.id === cv.customFieldId);
+    if (!field) continue;
+    customByPhone[cv.phoneId][field.id] =
+      field.type === "number" ? (cv.valueNumber as number) : (cv.valueBoolean as boolean);
+  }
 
   return resolved.map((p) => ({
     ...p,
@@ -291,6 +302,7 @@ export async function listPhones(
       suiteIds.length > 0
         ? computeAggregate(scoresByProc[p.processorId] ?? {}, suiteIds, maxByType)
         : null,
+    customValues: customByPhone[p.id] ?? {},
   }));
 }
 
@@ -567,6 +579,19 @@ export async function deleteFilterProfile(db: AppDb, profileId: string, userId: 
   await db
     .delete(filterProfiles)
     .where(and(eq(filterProfiles.id, profileId), eq(filterProfiles.userId, userId)));
+}
+
+export async function getPhoneCustomValues(db: AppDb, phoneId: string) {
+  const fieldDefs = await db.select().from(customFieldDefs).orderBy(asc(customFieldDefs.sortOrder));
+  const values = await db.select().from(phoneCustomValues).where(eq(phoneCustomValues.phoneId, phoneId));
+  const byField: Record<string, number | boolean> = {};
+  for (const cv of values) {
+    const field = fieldDefs.find((f) => f.id === cv.customFieldId);
+    if (!field) continue;
+    byField[field.id] =
+      field.type === "number" ? (cv.valueNumber as number) : (cv.valueBoolean as boolean);
+  }
+  return { fields: fieldDefs, values: byField };
 }
 
 export async function setPhoneCustomValue(

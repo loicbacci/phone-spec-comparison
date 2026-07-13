@@ -2,7 +2,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, useEffect, useMemo } from "preact/hooks";
 import { useRoute, useLocation } from "preact-iso";
 import { Link } from "../components/Link";
-import { api, type Processor, type Phone } from "../lib/api";
+import { api, type Processor, type Phone, type CustomFieldDef } from "../lib/api";
 import { processorVendorLabels } from "@shared/schema/enums";
 import { groupByBrand } from "@shared/lib/resolvePhone";
 import { computePpi } from "@shared/lib/ppi";
@@ -19,6 +19,19 @@ const emptyPhone = {
   buyUrl: "", buyStore: "", notes: "",
 };
 
+const SECTIONS = [
+  { id: "identity", label: "Identity" },
+  { id: "display", label: "Display" },
+  { id: "memory", label: "Memory" },
+  { id: "battery", label: "Battery" },
+  { id: "connectivity", label: "Connectivity" },
+  { id: "cameras", label: "Cameras" },
+  { id: "buy", label: "Buy" },
+  { id: "image", label: "Image" },
+  { id: "notes", label: "Notes" },
+  { id: "custom", label: "Custom" },
+];
+
 export function PhoneFormPage() {
   const { params } = useRoute();
   const { route } = useLocation();
@@ -30,6 +43,7 @@ export function PhoneFormPage() {
   const [error, setError] = useState("");
   const [imageUrl, setImageUrl] = useState("");
   const [imageBusy, setImageBusy] = useState(false);
+  const [customValues, setCustomValues] = useState<Record<string, string>>({});
 
   const { data: processors = [] } = useQuery({
     queryKey: ["processors"],
@@ -41,6 +55,31 @@ export function PhoneFormPage() {
     queryFn: () => api<Phone>(`/phones/${id}`),
     enabled: isEdit,
   });
+
+  const { data: fieldDefs = [] } = useQuery({
+    queryKey: ["custom-fields"],
+    queryFn: () => api<CustomFieldDef[]>("/custom-fields"),
+  });
+
+  const { data: customFieldData } = useQuery({
+    queryKey: ["phone-custom", id],
+    queryFn: () =>
+      api<{ fields: CustomFieldDef[]; values: Record<string, number | boolean> }>(
+        `/phones/${id}/custom-values`,
+      ),
+    enabled: isEdit,
+  });
+
+  useEffect(() => {
+    if (customFieldData) {
+      const vals: Record<string, string> = {};
+      for (const f of customFieldData.fields) {
+        const v = customFieldData.values[f.id];
+        if (v !== undefined) vals[f.id] = String(v);
+      }
+      setCustomValues(vals);
+    }
+  }, [customFieldData]);
 
   useEffect(() => {
     if (existing) {
@@ -83,9 +122,21 @@ export function PhoneFormPage() {
         resolutionH: Number(form.resolutionH), storageGb: Number(form.storageGb),
         ramGb: Number(form.ramGb), batteryMah: Number(form.batteryMah),
         chargeWatt: Number(form.chargeWatt), price: Number(form.price),
+        notes: form.notes || undefined,
       };
-      if (isEdit) return api(`/phones/${id}`, { method: "PATCH", body: JSON.stringify(body) });
-      return api("/phones", { method: "POST", body: JSON.stringify(body) });
+      const phone = isEdit
+        ? await api<Phone>(`/phones/${id}`, { method: "PATCH", body: JSON.stringify(body) })
+        : await api<Phone>("/phones", { method: "POST", body: JSON.stringify(body) });
+      for (const f of fieldDefs) {
+        const raw = customValues[f.id];
+        if (raw === undefined || raw === "") continue;
+        const value = f.type === "number" ? Number(raw) : raw === "true";
+        await api(`/phones/${phone.id}/custom-values`, {
+          method: "POST",
+          body: JSON.stringify({ customFieldId: f.id, value }),
+        });
+      }
+      return phone;
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["phones"] }); route("/"); },
     onError: (e) => setError(String(e)),
@@ -133,6 +184,14 @@ export function PhoneFormPage() {
       <h1 class="text-2xl font-semibold">{isEdit ? "Edit phone" : "Add phone"}</h1>
       {error && <div class="alert alert-error text-sm">{error}</div>}
 
+      <nav class="flex flex-wrap gap-1 text-xs sticky top-16 z-10 bg-base-100 py-2 border-b border-base-300">
+        {SECTIONS.filter((s) => s.id !== "image" || isEdit).map((s) => (
+          <a key={s.id} href={`#${s.id}`} class="btn btn-ghost btn-xs">
+            {s.label}
+          </a>
+        ))}
+      </nav>
+
       <fieldset class="fieldset border border-base-300 rounded-lg p-4" id="identity">
         <legend class="fieldset-legend">Identity</legend>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -152,7 +211,7 @@ export function PhoneFormPage() {
             </select>
           </label>
         </div>
-        <label class="form-control mt-3"><span class="label-text">Chipset <Link href="/processors/new" class="link text-xs">Add new</Link></span>
+        <label class="form-control mt-3"><span class="label-text">Chipset <Link href="/processors" class="link text-xs">Manage chipsets</Link></span>
           <input class="input input-bordered input-sm mb-1" placeholder="Filter chipsets" value={chipFilter} onInput={(e) => setChipFilter((e.target as HTMLInputElement).value)} />
           <select class="select select-bordered" value={form.processorId} onChange={(e) => set("processorId", (e.target as HTMLSelectElement).value)} required>
             <option value="">Select chipset</option>
@@ -176,7 +235,7 @@ export function PhoneFormPage() {
         <p class="text-sm mt-2">PPI: <span class="font-mono-nums">{ppi ?? "—"}</span></p>
       </fieldset>
 
-      <fieldset class="fieldset border border-base-300 rounded-lg p-4">
+      <fieldset class="fieldset border border-base-300 rounded-lg p-4" id="memory">
         <legend class="fieldset-legend">Memory</legend>
         <div class="grid grid-cols-3 gap-3">
           <label class="form-control"><span class="label-text">Storage (GB)</span><input class="input input-bordered" type="number" value={form.storageGb} onInput={(e) => set("storageGb", (e.target as HTMLInputElement).value)} required /></label>
@@ -185,7 +244,7 @@ export function PhoneFormPage() {
         </div>
       </fieldset>
 
-      <fieldset class="fieldset border border-base-300 rounded-lg p-4">
+      <fieldset class="fieldset border border-base-300 rounded-lg p-4" id="battery">
         <legend class="fieldset-legend">Battery</legend>
         <div class="grid grid-cols-3 gap-3">
           <label class="form-control"><span class="label-text">Capacity (mAh)</span><input class="input input-bordered" type="number" value={form.batteryMah} onInput={(e) => set("batteryMah", (e.target as HTMLInputElement).value)} required /></label>
@@ -194,7 +253,7 @@ export function PhoneFormPage() {
         </div>
       </fieldset>
 
-      <fieldset class="fieldset border border-base-300 rounded-lg p-4">
+      <fieldset class="fieldset border border-base-300 rounded-lg p-4" id="connectivity">
         <legend class="fieldset-legend">Connectivity</legend>
         <div class="grid grid-cols-2 gap-3">
           <label class="label cursor-pointer gap-2"><input type="checkbox" class="checkbox" checked={form.stereoSpeakers} onChange={(e) => set("stereoSpeakers", (e.target as HTMLInputElement).checked)} /><span>Stereo speakers</span></label>
@@ -208,7 +267,7 @@ export function PhoneFormPage() {
         </div>
       </fieldset>
 
-      <fieldset class="fieldset border border-base-300 rounded-lg p-4 collapse collapse-arrow">
+      <fieldset class="fieldset border border-base-300 rounded-lg p-4 collapse collapse-arrow" id="cameras">
         <input type="checkbox" />
         <legend class="collapse-title fieldset-legend">Cameras</legend>
         <div class="collapse-content space-y-3">
@@ -217,7 +276,7 @@ export function PhoneFormPage() {
         </div>
       </fieldset>
 
-      <fieldset class="fieldset border border-base-300 rounded-lg p-4">
+      <fieldset class="fieldset border border-base-300 rounded-lg p-4" id="buy">
         <legend class="fieldset-legend">Buy</legend>
         <div class="grid grid-cols-2 gap-3">
           <label class="form-control"><span class="label-text">Price</span><input class="input input-bordered" type="number" step="0.01" value={form.price} onInput={(e) => set("price", (e.target as HTMLInputElement).value)} required /></label>
@@ -266,7 +325,49 @@ export function PhoneFormPage() {
         </fieldset>
       )}
 
-      <button type="submit" class="btn btn-primary w-full md:w-auto sticky bottom-4" disabled={save.isPending}>Save phone</button>
+      <fieldset class="fieldset border border-base-300 rounded-lg p-4" id="notes">
+        <legend class="fieldset-legend">Notes (optional)</legend>
+        <textarea
+          class="textarea textarea-bordered w-full"
+          rows={3}
+          value={form.notes}
+          onInput={(e) => set("notes", (e.target as HTMLTextAreaElement).value)}
+        />
+      </fieldset>
+
+      {fieldDefs.length > 0 && (
+        <fieldset class="fieldset border border-base-300 rounded-lg p-4" id="custom">
+          <legend class="fieldset-legend">Custom fields</legend>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {fieldDefs.map((f) => (
+              <label class="form-control" key={f.id}>
+                <span class="label-text">{f.label}</span>
+                {f.type === "boolean" ? (
+                  <input
+                    type="checkbox"
+                    class="checkbox"
+                    checked={customValues[f.id] === "true"}
+                    onChange={(e) =>
+                      setCustomValues({ ...customValues, [f.id]: (e.target as HTMLInputElement).checked ? "true" : "false" })
+                    }
+                  />
+                ) : (
+                  <input
+                    class="input input-bordered"
+                    type="number"
+                    value={customValues[f.id] ?? ""}
+                    onInput={(e) =>
+                      setCustomValues({ ...customValues, [f.id]: (e.target as HTMLInputElement).value })
+                    }
+                  />
+                )}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
+
+      <button type="submit" class="btn btn-primary w-full md:w-auto sticky bottom-4 z-20" disabled={save.isPending}>Save phone</button>
     </form>
   );
 }

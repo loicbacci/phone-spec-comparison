@@ -8,6 +8,7 @@ import {
   type UserPreferences,
   type BenchmarkType,
   type FilterProfile,
+  type CustomFieldDef,
   COLUMN_LABELS,
 } from "../lib/api";
 import { PhonesTable } from "../components/PhonesTable";
@@ -37,6 +38,11 @@ export function PhonesPage() {
   const { data: profiles = [] } = useQuery({
     queryKey: ["filter-profiles"],
     queryFn: () => api<FilterProfile[]>("/filter-profiles"),
+  });
+
+  const { data: customFields = [] } = useQuery({
+    queryKey: ["custom-fields"],
+    queryFn: () => api<CustomFieldDef[]>("/custom-fields"),
   });
 
   const floorsParam =
@@ -107,6 +113,14 @@ export function PhonesPage() {
         .filter((t) => columns.includes(`bench_${t.id}`))
         .map((t) => ({ id: t.id, label: `${t.name} ${t.version}` })),
     [benchTypes, columns],
+  );
+
+  const customFieldColumns = useMemo(
+    () =>
+      customFields
+        .filter((f) => columns.includes(`custom_${f.id}`))
+        .map((f) => ({ id: f.id, label: f.label, type: f.type })),
+    [customFields, columns],
   );
 
   const phones = data?.phones ?? [];
@@ -247,6 +261,25 @@ export function PhonesPage() {
                   })}
                 </>
               )}
+              {customFields.length > 0 && (
+                <>
+                  <p class="text-xs font-semibold opacity-60 px-1 mt-2">Custom fields</p>
+                  {customFields.map((f) => {
+                    const key = `custom_${f.id}`;
+                    return (
+                      <label class="label cursor-pointer justify-start gap-2 py-1" key={f.id}>
+                        <input
+                          type="checkbox"
+                          class="checkbox checkbox-sm"
+                          checked={columns.includes(key)}
+                          onChange={() => toggleCol(key)}
+                        />
+                        <span class="label-text">{f.label}</span>
+                      </label>
+                    );
+                  })}
+                </>
+              )}
               <button
                 type="button"
                 class="btn btn-xs mt-2"
@@ -284,6 +317,18 @@ export function PhonesPage() {
           </Link>
         </div>
       </div>
+
+      <label class="label cursor-pointer justify-start gap-2 w-fit text-sm">
+        <input
+          type="checkbox"
+          class="toggle toggle-sm"
+          checked={prefs?.groupVariants ?? false}
+          onChange={(e) =>
+            savePrefs.mutate({ groupVariants: (e.target as HTMLInputElement).checked })
+          }
+        />
+        <span>Group variants</span>
+      </label>
 
       {benchmarkFloors.length > 0 && (
         <div class="flex flex-wrap gap-2 items-center text-sm">
@@ -362,6 +407,7 @@ export function PhonesPage() {
               selected={selected}
               onToggleSelect={toggleSelect}
               benchmarkColumns={benchmarkColumns}
+              customFieldColumns={customFieldColumns}
             />
           </div>
 

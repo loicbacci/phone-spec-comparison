@@ -15,8 +15,8 @@ Personal LAN/Tailscale web app to catalog phones, chipsets, benchmarks, variants
 ## Quick start
 
 ```bash
-cp .env.example .env
-# Edit REGISTRATION_CODE and BETTER_AUTH_SECRET
+npm run env:generate   # create .env with random secrets
+# or: cp .env.example .env
 
 npm install
 npm run db:migrate
@@ -46,12 +46,15 @@ App: http://localhost:3000 — data persisted in `./data`.
 ## Tests
 
 ```bash
-npm test              # unit + integration
+npm test              # unit + integration (25 tests)
 npm run test:unit
 npm run test:integration
+npx playwright install chromium   # first time only
 npm run test:e2e
 npm run test:screenshots
 ```
+
+For local dev, set `BETTER_AUTH_URL=http://localhost:5173` (Vite proxy origin) so auth cookies work.
 
 ## Phases
 

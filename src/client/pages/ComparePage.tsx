@@ -3,12 +3,13 @@ import { useState, useMemo } from "preact/hooks";
 import { useLocation } from "preact-iso";
 import { api, type Phone } from "../lib/api";
 import { PhoneImage } from "../components/PhoneImage";
+import { EuEnduranceLabel } from "../components/EuEnduranceLabel";
 import { formatDateDdMmYyyy } from "@shared/schema/dates";
 import { formatEuEndurance } from "@shared/schema/endurance";
 
 type ComparePhone = Phone & { processorDetail?: { benchmarks?: { benchmarkType?: { name: string; version: string }; score: number }[] } };
 
-const SPEC_ROWS: { label: string; key: (p: ComparePhone) => string }[] = [
+const SPEC_ROWS: { label: string; key: (p: ComparePhone) => string; raw?: (p: ComparePhone) => string }[] = [
   { label: "Release", key: (p) => formatDateDdMmYyyy(p.releasedOn) },
   { label: "Weight", key: (p) => `${p.weightG} g` },
   { label: "IP rating", key: (p) => p.ipRating },
@@ -18,7 +19,7 @@ const SPEC_ROWS: { label: string; key: (p: ComparePhone) => string }[] = [
   { label: "PPI", key: (p) => String(p.ppi) },
   { label: "Storage / RAM", key: (p) => `${p.storageGb}GB / ${p.ramGb}GB (${p.storageSpeed})` },
   { label: "Battery", key: (p) => `${p.batteryMah} mAh · ${p.chargeWatt}W` },
-  { label: "EU label endurance", key: (p) => formatEuEndurance(p.euBatteryEnduranceMinutes) },
+  { label: "EU label endurance", key: (p) => formatEuEndurance(p.euBatteryEnduranceMinutes), raw: (p) => p.euBatteryEndurance },
   { label: "WiFi / BT / USB", key: (p) => `${p.wifi} · BT ${p.bluetooth} · USB ${p.usbSpeed}` },
   { label: "Stereo", key: (p) => (p.stereoSpeakers ? "Yes" : "No") },
   { label: "Back cameras", key: (p) => p.cameraBackText },
@@ -38,13 +39,17 @@ export function ComparePage() {
     enabled: ids.length >= 2,
   });
 
-  const rows = useMemo(() => {
-    return SPEC_ROWS.filter((row) => {
-      if (mode === "full") return true;
-      const values = phones.map((p) => row.key(p));
-      return new Set(values).size > 1;
-    });
-  }, [phones, mode]);
+  const rows = useMemo(() => SPEC_ROWS, []);
+
+  function rowIsEqual(row: (typeof SPEC_ROWS)[number]) {
+    const values = phones.map((p) => row.key(p));
+    return new Set(values).size <= 1;
+  }
+
+  const visibleRows = useMemo(() => {
+    if (mode === "full") return rows;
+    return rows;
+  }, [rows, mode]);
 
   if (ids.length < 2) {
     return <div class="alert">Select at least 2 phones from the list to compare.</div>;
@@ -78,16 +83,24 @@ export function ComparePage() {
       </div>
 
       <div class="md:hidden space-y-2">
-        {rows.length === 0 && mode === "diff" ? (
-          <p class="text-center opacity-60 py-4">No differences.</p>
-        ) : (
-          rows.map((row) => (
-            <div key={row.label} class="flex justify-between gap-4 border-b border-base-300 py-2 text-sm">
+        {visibleRows.map((row) => {
+          const equal = rowIsEqual(row);
+          return (
+            <div
+              key={row.label}
+              class={`flex justify-between gap-4 border-b border-base-300 py-2 text-sm ${mode === "diff" && equal ? "opacity-40" : ""}`}
+            >
               <span class="opacity-70 shrink-0">{row.label}</span>
-              <span class="text-right">{row.key(phones[mobileTab]!)}</span>
+              <span class="text-right">
+                {row.label === "EU label endurance" ? (
+                  <EuEnduranceLabel minutes={phones[mobileTab]!.euBatteryEnduranceMinutes} raw={phones[mobileTab]!.euBatteryEndurance} />
+                ) : (
+                  row.key(phones[mobileTab]!)
+                )}
+              </span>
             </div>
-          ))
-        )}
+          );
+        })}
         {phones[mobileTab]?.processorDetail?.benchmarks?.map((b) => (
           <div key={b.benchmarkTypeId} class="flex justify-between gap-4 border-b border-base-300 py-2 text-sm">
             <span class="opacity-70">
@@ -113,18 +126,23 @@ export function ComparePage() {
             </tr>
           </thead>
           <tbody>
-            {rows.length === 0 && mode === "diff" ? (
-              <tr><td colSpan={phones.length + 1} class="text-center opacity-60">No differences.</td></tr>
-            ) : (
-              rows.map((row) => (
-                <tr key={row.label}>
+            {visibleRows.map((row) => {
+              const equal = rowIsEqual(row);
+              return (
+                <tr key={row.label} class={mode === "diff" && equal ? "opacity-40" : ""}>
                   <th class="sticky left-0 bg-base-100 font-medium whitespace-nowrap">{row.label}</th>
                   {phones.map((p) => (
-                    <td key={p.id} class="text-sm align-top">{row.key(p)}</td>
+                    <td key={p.id} class="text-sm align-top">
+                      {row.label === "EU label endurance" ? (
+                        <EuEnduranceLabel minutes={p.euBatteryEnduranceMinutes} raw={p.euBatteryEndurance} />
+                      ) : (
+                        row.key(p)
+                      )}
+                    </td>
                   ))}
                 </tr>
-              ))
-            )}
+              );
+            })}
             {phones.some((p) => p.processorDetail?.benchmarks?.length) && (
               <>
                 <tr><th colSpan={phones.length + 1} class="bg-base-200">Benchmarks</th></tr>

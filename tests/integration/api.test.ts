@@ -135,4 +135,66 @@ describe("preferences", () => {
     });
     expect(prefs.visibleColumns).toEqual(["brand", "model"]);
   });
+
+  it("computes aggregate score when suite configured", async () => {
+    const cookie = await registerAndLogin();
+    const session = await auth.api.getSession({ headers: new Headers({ cookie }) });
+    const proc = await catalog.createProcessor(db, makeProcessorInput());
+    const type = await catalog.upsertBenchmarkType(db, {
+      slug: "geekbench-6",
+      name: "Geekbench",
+      version: "6",
+      category: "cpu",
+    });
+    await catalog.setProcessorBenchmark(db, proc.id, type.id, 3200);
+    await catalog.savePreferences(db, session!.user.id, {
+      aggregateBenchmarkTypeIds: [type.id],
+    });
+    const phone = await catalog.createPhone(db, makePhoneInput({ processorId: proc.id }));
+    const res = await app.request("/api/phones", { headers: { cookie } });
+    const body = await res.json();
+    const listed = body.phones.find((p: { id: string }) => p.id === phone.id);
+    expect(listed.aggregateScore).toBe(100);
+  });
+});
+
+describe("filter profiles", () => {
+  it("saves and lists profiles", async () => {
+    const cookie = await registerAndLogin();
+    const create = await app.request("/api/filter-profiles", {
+      method: "POST",
+      headers: { cookie, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Budget",
+        filtersJson: { search: "Nothing" },
+        columnsJson: ["brand", "model", "price"],
+      }),
+    });
+    expect(create.status).toBe(201);
+    const list = await app.request("/api/filter-profiles", { headers: { cookie } });
+    const profiles = await list.json();
+    expect(profiles.some((p: { name: string }) => p.name === "Budget")).toBe(true);
+  });
+});
+
+describe("custom fields", () => {
+  it("stores phone custom values", async () => {
+    const cookie = await registerAndLogin();
+    const field = await catalog.createCustomField(db, {
+      key: "has_5g",
+      label: "5G",
+      type: "boolean",
+    });
+    const proc = await catalog.createProcessor(db, makeProcessorInput());
+    const phone = await catalog.createPhone(db, makePhoneInput({ processorId: proc.id }));
+    const set = await app.request(`/api/phones/${phone.id}/custom-values`, {
+      method: "POST",
+      headers: { cookie, "Content-Type": "application/json" },
+      body: JSON.stringify({ customFieldId: field.id, value: true }),
+    });
+    expect(set.status).toBe(201);
+    const get = await app.request(`/api/phones/${phone.id}/custom-values`, { headers: { cookie } });
+    const data = await get.json();
+    expect(data.values[field.id]).toBe(true);
+  });
 });

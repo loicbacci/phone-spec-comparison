@@ -88,7 +88,12 @@ export function createApp(db: AppDb, auth: Auth) {
     const groupVariants = c.req.query("groupVariants") === "true";
     const floorsRaw = c.req.query("benchmarkFloors");
     const benchmarkFloors = floorsRaw ? JSON.parse(floorsRaw) : undefined;
-    const phones = await catalog.listPhones(db, { search, groupVariants, benchmarkFloors });
+    const phones = await catalog.listPhones(db, {
+      search,
+      groupVariants,
+      benchmarkFloors,
+      userId: c.get("userId")!,
+    });
     const hidden =
       benchmarkFloors?.length > 0
         ? await catalog.countHiddenByBenchmarkFloors(db, benchmarkFloors)
@@ -221,6 +226,12 @@ export function createApp(db: AppDb, auth: Auth) {
   app.post("/api/custom-fields", async (c) =>
     c.json(await catalog.createCustomField(db, await c.req.json()), 201),
   );
+
+  app.get("/api/phones/:id/custom-values", async (c) => {
+    const phone = await catalog.getPhone(db, c.req.param("id"));
+    if (!phone) return c.json({ error: "Not found" }, 404);
+    return c.json(await catalog.getPhoneCustomValues(db, c.req.param("id")));
+  });
 
   app.post("/api/phones/:id/custom-values", async (c) => {
     const body = await c.req.json();
